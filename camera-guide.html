@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>📸 Căn khung chụp AI</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #000; color: #fff; font-family: -apple-system, 'Inter', sans-serif; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  button { font-family: inherit; cursor: pointer; border: none; -webkit-tap-highlight-color: transparent; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes fadeUp { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:translateY(0); } }
+
+  #viewfinder { flex: 1; display: flex; flex-direction: column; }
+  #topbar { position: absolute; top: 0; left: 0; right: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; background: linear-gradient(to bottom, rgba(0,0,0,0.7), transparent); }
+  #topbar h1 { font-size: 15px; font-weight: 700; }
+  #flip-btn { background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.2); border-radius: 20px; padding: 6px 14px; color: #fff; font-size: 13px; font-weight: 600; }
+
+  #cam-wrap { position: relative; flex: 1; overflow: hidden; background: #111; }
+  #video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #overlay-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #hint { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.6); backdrop-filter: blur(8px); border-radius: 20px; padding: 6px 14px; font-size: 12px; color: rgba(255,255,255,0.9); white-space: nowrap; border: 1px solid rgba(255,255,255,0.12); }
+  #flash { position: absolute; inset: 0; background: white; opacity: 0; pointer-events: none; transition: opacity 0.3s ease; z-index: 20; }
+  #flash.on { opacity: 0.85; transition: none; }
+
+  #cam-error { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+  #cam-error .icon { font-size: 44px; }
+  #cam-error p { color: rgba(255,255,255,0.65); font-size: 14px; line-height: 1.6; }
+  #retry-btn { background: #4ECDC4; color: #000; border-radius: 10px; padding: 10px 22px; font-weight: 700; font-size: 14px; }
+
+  #bottom { background: rgba(0,0,0,0.92); padding: 12px 16px 24px; border-top: 1px solid rgba(255,255,255,0.07); }
+  .tab-row { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tab-btn { flex: 1; padding: 8px 0; border-radius: 10px; font-weight: 700; font-size: 13px; transition: all 0.18s; }
+  .tab-btn.active { background: #4ECDC4; color: #000; }
+  .tab-btn:not(.active) { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.55); }
+  .guide-row { display: flex; gap: 6px; margin-bottom: 18px; }
+  .guide-btn { flex: 1; padding: 7px 4px; border-radius: 8px; font-size: 11px; font-weight: 600; transition: all 0.15s; }
+  .guide-btn.active { background: rgba(78,205,196,0.18); border: 1px solid #4ECDC4; color: #4ECDC4; }
+  .guide-btn:not(.active) { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); color: rgba(255,255,255,0.45); }
+  #shutter-wrap { display: flex; justify-content: center; }
+  #shutter { width: 70px; height: 70px; border-radius: 50%; background: #fff; border: 4px solid rgba(255,255,255,0.25); box-shadow: 0 0 0 6px rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center; transition: transform 0.1s; }
+  #shutter:active { transform: scale(0.91); }
+  #shutter .inner { width: 54px; height: 54px; border-radius: 50%; background: #eee; }
+  #shutter:disabled { background: #333; box-shadow: none; }
+  #shutter:disabled .inner { background: #444; }
+
+  /* Preview */
+  #preview-screen { flex: 1; display: flex; flex-direction: column; }
+  #preview-img { width: 100%; max-height: 52vh; object-fit: cover; display: block; }
+  #preview-label { position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,0.6); border-radius: 10px; padding: 4px 10px; font-size: 12px; color: #4ECDC4; font-weight: 700; }
+  #action-strip { display: flex; gap: 8px; padding: 12px 14px; background: #0a0a0a; border-bottom: 1px solid rgba(255,255,255,0.07); }
+  .action-btn { flex: 1; padding: 10px 0; border-radius: 10px; font-size: 13px; font-weight: 600; }
+  .action-btn.retake { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.7); }
+  .action-btn.save { background: rgba(78,205,196,0.12); border: 1px solid rgba(78,205,196,0.3); color: #4ECDC4; }
+  .action-btn.analyze { background: linear-gradient(135deg,#4ECDC4,#44A08D); color: #000; font-weight: 800; flex: 1.4; }
+  #analyzing { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+  #spinner { width: 36px; height: 36px; border: 3px solid rgba(78,205,196,0.2); border-top: 3px solid #4ECDC4; border-radius: 50%; animation: spin 0.8s linear infinite; }
+  #result-scroll { flex: 1; overflow-y: auto; padding: 16px 14px; animation: fadeUp 0.4s ease; }
+  .result-label { color: rgba(255,255,255,0.4); font-size: 11px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 12px; }
+  .result-line { margin-bottom: 10px; padding: 0 4px; color: rgba(255,255,255,0.78); font-size: 13px; line-height: 1.65; }
+  .result-line.header { padding: 8px 12px; background: rgba(78,205,196,0.08); border-left: 2px solid #4ECDC4; border-radius: 6px; color: #4ECDC4; font-weight: 700; margin-bottom: 6px; }
+  #retake-final { width: 100%; margin-top: 16px; padding: 13px; border-radius: 12px; background: linear-gradient(135deg,#4ECDC4,#44A08D); color: #000; font-size: 14px; font-weight: 800; }
+</style>
+</head>
+<body>
+
+<!-- VIEWFINDER -->
+<div id="viewfinder">
+  <div id="cam-wrap">
+    <video id="video" playsinline muted autoplay></video>
+    <svg id="overlay-svg" viewBox="0 0 390 520" preserveAspectRatio="xMidYMid meet"></svg>
+    <div id="hint">💡 Đứng thẳng, hai tay thả tự nhiên</div>
+    <div id="flash"></div>
+    <div id="cam-error" style="display:none">
+      <div class="icon">📷</div>
+      <p>Không thể mở camera.<br>Vui lòng cấp quyền truy cập camera cho trang này.</p>
+      <button class="retry-btn" id="retry-btn" onclick="startCamera()">Thử lại</button>
+    </div>
+    <div id="topbar">
+      <h1>📸 Căn khung chụp</h1>
+      <button id="flip-btn" class="flip-btn" onclick="flipCamera()">🔄 Lật</button>
+    </div>
+  </div>
+  <div id="bottom">
+    <div class="tab-row">
+      <button class="tab-btn active" id="tab-portrait" onclick="setMode('portrait')">🧍 Portrait</button>
+      <button class="tab-btn" id="tab-scene" onclick="setMode('scene')">🌅 Phong cảnh</button>
+    </div>
+    <div class="guide-row" id="guide-row"></div>
+    <div id="shutter-wrap">
+      <button id="shutter" onclick="capture()" disabled><div class="inner"></div></button>
+    </div>
+  </div>
+</div>
+
+<!-- PREVIEW -->
+<div id="preview-screen" style="display:none">
+  <div style="position:relative;flex:0 0 auto">
+    <img id="preview-img" src="" alt="">
+    <div id="preview-label"></div>
+  </div>
+  <div id="action-strip">
+    <button class="action-btn retake" onclick="retake()">↩ Chụp lại</button>
+    <button class="action-btn save" onclick="savePhoto()">💾 Lưu</button>
+    <button class="action-btn analyze" id="analyze-btn" onclick="analyzePhoto()">✨ AI nhận xét</button>
+  </div>
+  <div id="analyzing" style="display:none">
+    <div id="spinner"></div>
+    <div style="color:rgba(255,255,255,0.5);font-size:14px">AI đang phân tích...</div>
+  </div>
+  <div id="result-scroll" style="display:none">
+    <div class="result-label">✨ NHẬN XÉT CỦA AI</div>
+    <div id="result-content"></div>
+    <button id="retake-final" onclick="retake()">📷 Chụp tiếp</button>
+  </div>
+</div>
+
+<canvas id="canvas" style="display:none"></canvas>
+
+<script>
+const MODES = {
+  portrait: {
+    guides: [
+      { name: "Toàn thân", hint: "Đứng thẳng, hai tay thả tự nhiên",
+        draw(svg, w, h) {
+          const cx=w/2, cy=h/2, bw=w*0.38, bh=h*0.82, hR=bw*0.22;
+          return `
+            <rect x="${cx-bw/2}" y="${cy-bh/2+hR*2.2}" width="${bw}" height="${bh-hR*2.2}" rx="${bw*0.12}"
+              fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="2" stroke-dasharray="8 5"/>
+            <ellipse cx="${cx}" cy="${cy-bh/2+hR}" rx="${hR}" ry="${hR}"
+              fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="2" stroke-dasharray="8 5"/>
+            <line x1="${cx-bw*0.45}" y1="${cy-bh/2+hR*2.4}" x2="${cx+bw*0.45}" y2="${cy-bh/2+hR*2.4}"
+              stroke="rgba(255,220,100,0.5)" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+        }},
+      { name: "Nửa người", hint: "Đứng hoặc ngồi, cắt ở eo",
+        draw(svg, w, h) {
+          const cx=w/2, cy=h/2, bw=w*0.5, bh=h*0.55, hR=bw*0.22;
+          return `
+            <rect x="${cx-bw/2}" y="${cy-bh/2+hR*2.2}" width="${bw}" height="${bh-hR*2.2}" rx="${bw*0.12}"
+              fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="2" stroke-dasharray="8 5"/>
+            <ellipse cx="${cx}" cy="${cy-bh/2+hR}" rx="${hR}" ry="${hR}"
+              fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="2" stroke-dasharray="8 5"/>`;
+        }},
+      { name: "Chân dung", hint: "Đưa mặt vào oval, nhìn thẳng hoặc nghiêng nhẹ",
+        draw(svg, w, h) {
+          const cx=w/2, cy=h/2;
+          return `
+            <ellipse cx="${cx}" cy="${cy}" rx="${w*0.28}" ry="${h*0.38}"
+              fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="2.5" stroke-dasharray="10 6"/>
+            <line x1="${cx-w*0.2}" y1="${cy-h*0.06}" x2="${cx+w*0.2}" y2="${cy-h*0.06}"
+              stroke="rgba(255,220,100,0.45)" stroke-width="1" stroke-dasharray="3 4"/>
+            <line x1="${cx-w*0.12}" y1="${cy+h*0.1}" x2="${cx+w*0.12}" y2="${cy+h*0.1}"
+              stroke="rgba(255,220,100,0.45)" stroke-width="1" stroke-dasharray="3 4"/>`;
+        }}
+    ]
+  },
+  scene: {
+    guides: [
+      { name: "Quy tắc 1/3", hint: "Đặt chủ thể vào điểm vàng",
+        draw(svg, w, h) {
+          const pts = [[w/3,h/3],[2*w/3,h/3],[w/3,2*h/3],[2*w/3,2*h/3]];
+          return `<g opacity="0.55">
+            <line x1="${w/3}" y1="0" x2="${w/3}" y2="${h}" stroke="white" stroke-width="1" stroke-dasharray="5 5"/>
+            <line x1="${2*w/3}" y1="0" x2="${2*w/3}" y2="${h}" stroke="white" stroke-width="1" stroke-dasharray="5 5"/>
+            <line x1="0" y1="${h/3}" x2="${w}" y2="${h/3}" stroke="white" stroke-width="1" stroke-dasharray="5 5"/>
+            <line x1="0" y1="${2*h/3}" x2="${w}" y2="${2*h/3}" stroke="white" stroke-width="1" stroke-dasharray="5 5"/>
+            ${pts.map(([cx,cy])=>`<circle cx="${cx}" cy="${cy}" r="7" fill="rgba(255,220,100,0.8)"/>`).join('')}
+          </g>`;
+        }},
+      { name: "Chân trời", hint: "Canh đường chân trời vào vạch vàng",
+        draw(svg, w, h) {
+          return `
+            <line x1="0" y1="${h*0.38}" x2="${w}" y2="${h*0.38}" stroke="rgba(255,220,100,0.75)" stroke-width="1.5" stroke-dasharray="6 4"/>
+            <line x1="0" y1="${h*0.62}" x2="${w}" y2="${h*0.62}" stroke="rgba(255,220,100,0.4)" stroke-width="1" stroke-dasharray="4 5"/>
+            <text x="8" y="${h*0.38-7}" fill="rgba(255,220,100,0.85)" font-size="11" font-family="sans-serif">Chân trời</text>`;
+        }},
+      { name: "Trung tâm", hint: "Đặt chủ thể vào chính giữa",
+        draw(svg, w, h) {
+          const cx=w/2, cy=h/2, s=Math.min(w,h)*0.15;
+          return `<g opacity="0.65">
+            <line x1="${cx-s}" y1="${cy}" x2="${cx+s}" y2="${cy}" stroke="white" stroke-width="1.5"/>
+            <line x1="${cx}" y1="${cy-s}" x2="${cx}" y2="${cy+s}" stroke="white" stroke-width="1.5"/>
+            <circle cx="${cx}" cy="${cy}" r="${s*0.4}" fill="none" stroke="rgba(255,220,100,0.85)" stroke-width="1.5"/>
+            <rect x="${cx-s*1.4}" y="${cy-s*1.4}" width="${s*2.8}" height="${s*2.8}"
+              fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1" stroke-dasharray="5 4"/>
+          </g>`;
+        }}
+    ]
+  }
+};
+
+function corners(w, h) {
+  const s=22, t=3, c="#4ECDC4";
+  return [
+    `<line x1="0" y1="0" x2="${s}" y2="0" stroke="${c}" stroke-width="${t}" stroke-linecap="round"/>
+     <line x1="0" y1="0" x2="0" y2="${s}" stroke="${c}" stroke-width="${t}" stroke-linecap="round"/>`,
+    `<line x1="${w}" y1="0" x2="${w-s}" y2="0" stroke="${c}" stroke-width="${t}" stroke-linecap="round"/>
+     <line x1="${w}" y1="0" x2="${w}" y2="${s}" stroke="${c}" stroke-width="${t}" stroke-linecap="round"/>`,
+    `<line x1="0" y1="${h}" x2="${s}" y2="${h}" stroke="${c}" stroke-width="${t}" stroke-linecap="round"/>
+     <line x1="0" y1="${h}" x2="0" y2="${h-s}" stroke="${c}" stroke-width="${t}" stroke-linecap="round"/>`,
+    `<line x1="${w}" y1="${h}" x2="${w-s}" y2="${h}" stroke="${c}" stroke-width="${t}" stroke-linecap="round"/>
+     <line x1="${w}" y1="${h}" x2="${w}" y2="${h-s}" stroke="${c}" stroke-width="${t}" stroke-linecap="round"/>`,
+  ].join('');
+}
+
+// State
+let modeKey = 'portrait';
+let guideIdx = 0;
+let facingMode = 'user';
+let stream = null;
+let capturedDataUrl = null;
+
+const video = document.getElementById('video');
+const overlaysvg = document.getElementById('overlay-svg');
+const hint = document.getElementById('hint');
+const flash = document.getElementById('flash');
+const shutter = document.getElementById('shutter');
+const camError = document.getElementById('cam-error');
+const viewfinder = document.getElementById('viewfinder');
+const previewScreen = document.getElementById('preview-screen');
+
+function getMode() { return MODES[modeKey]; }
+function getGuide() { return getMode().guides[guideIdx]; }
+
+function renderGuideButtons() {
+  const row = document.getElementById('guide-row');
+  row.innerHTML = getMode().guides.map((g, i) =>
+    `<button class="guide-btn ${i===guideIdx?'active':''}" onclick="setGuide(${i})">${g.name}</button>`
+  ).join('');
+}
+
+function updateOverlay() {
+  const w = video.offsetWidth || 390;
+  const h = video.offsetHeight || 520;
+  overlaysvg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  const g = getGuide();
+  hint.textContent = '💡 ' + g.hint;
+  overlaysvg.innerHTML = `
+    <rect x="0" y="0" width="${w}" height="${h}" fill="none" stroke="rgba(0,0,0,0.3)" stroke-width="50"/>
+    ${g.draw(overlaysvg, w, h)}
+    ${corners(w, h)}`;
+}
+
+async function startCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  camError.style.display = 'none';
+  shutter.disabled = true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode, width: { ideal: 1280 }, height: { ideal: 960 } },
+      audio: false
+    });
+    video.srcObject = stream;
+    video.onloadedmetadata = () => {
+      video.play();
+      shutter.disabled = false;
+      updateOverlay();
+    };
+  } catch(e) {
+    camError.style.display = 'flex';
+  }
+}
+
+function flipCamera() {
+  facingMode = facingMode === 'user' ? 'environment' : 'user';
+  startCamera();
+}
+
+function setMode(k) {
+  modeKey = k;
+  guideIdx = 0;
+  document.getElementById('tab-portrait').className = 'tab-btn' + (k==='portrait'?' active':'');
+  document.getElementById('tab-scene').className = 'tab-btn' + (k==='scene'?' active':'');
+  renderGuideButtons();
+  updateOverlay();
+}
+
+function setGuide(i) {
+  guideIdx = i;
+  renderGuideButtons();
+  updateOverlay();
+}
+
+function capture() {
+  const canvas = document.getElementById('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d');
+  if (facingMode === 'user') {
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.drawImage(video, 0, 0);
+  capturedDataUrl = canvas.toDataURL('image/jpeg', 0.92);
+
+  flash.classList.add('on');
+  setTimeout(() => flash.classList.remove('on'), 80);
+  setTimeout(() => showPreview(), 100);
+}
+
+function showPreview() {
+  viewfinder.style.display = 'none';
+  previewScreen.style.display = 'flex';
+  document.getElementById('preview-img').src = capturedDataUrl;
+  document.getElementById('preview-label').textContent =
+    (modeKey==='portrait'?'🧍':'🌅') + ' ' + getGuide().name;
+  document.getElementById('analyzing').style.display = 'none';
+  document.getElementById('result-scroll').style.display = 'none';
+  document.getElementById('action-strip').style.display = 'flex';
+}
+
+function retake() {
+  previewScreen.style.display = 'none';
+  viewfinder.style.display = 'flex';
+  capturedDataUrl = null;
+}
+
+function savePhoto() {
+  if (!capturedDataUrl) return;
+  const a = document.createElement('a');
+  a.href = capturedDataUrl;
+  a.download = 'photo_' + Date.now() + '.jpg';
+  a.click();
+}
+
+async function analyzePhoto() {
+  document.getElementById('action-strip').style.display = 'none';
+  document.getElementById('analyzing').style.display = 'flex';
+  const base64 = capturedDataUrl.split(',')[1];
+  const guideName = (modeKey==='portrait'?'Portrait':'Phong cảnh') + ' - ' + getGuide().name;
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-6',
+        max_tokens: 1000,
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: base64 } },
+            { type: 'text', text: `Người dùng vừa chụp ảnh theo góc "${guideName}". Hãy phân tích ngắn gọn bức ảnh (4 điểm):\n1. Nhận xét tổng quan (1 câu)\n2. Điểm mạnh\n3. Điểm cần cải thiện\n4. Gợi ý cụ thể cho lần chụp tiếp theo\nTrả lời tiếng Việt, ngắn gọn, thực tế.` }
+          ]
+        }]
+      })
+    });
+    const data = await res.json();
+    const text = data.content?.map(b => b.text||'').join('') || '';
+    if (!text) throw new Error('no response');
+    document.getElementById('analyzing').style.display = 'none';
+    const scroll = document.getElementById('result-scroll');
+    const content = document.getElementById('result-content');
+    content.innerHTML = text.split('\n').filter(l=>l.trim()).map(line => {
+      const isH = /^[\d]+[\.\)]\s/.test(line.trim());
+      const clean = line.replace(/^[\d]+[\.\)]\s*/,'').replace(/\*\*/g,'');
+      return `<div class="result-line ${isH?'header':''}">${clean}</div>`;
+    }).join('');
+    scroll.style.display = 'block';
+  } catch(e) {
+    document.getElementById('analyzing').style.display = 'none';
+    document.getElementById('action-strip').style.display = 'flex';
+    alert('Phân tích thất bại, thử lại nhé!');
+  }
+}
+
+// Resize redraw
+window.addEventListener('resize', updateOverlay);
+
+// Init
+renderGuideButtons();
+startCamera();
+</script>
+</body>
+</html>
